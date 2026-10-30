@@ -15,6 +15,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     private var currentDisplay = QuotaPresentation.make(snapshot: nil)
     private var deepSeekSnapshot: DeepSeekBalanceSnapshot?
     private var deepSeekState: DeepSeekDisplayState = .unavailable
+    private var workBuddyResult = WorkBuddyResult(snapshot: nil, usage: nil, state: .signedOut)
     private var statusPreferences: StatusBarPreferences
     private var launchAtLoginEnabled = false
     private var displayMode: StatusBarDisplayMode
@@ -88,6 +89,12 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         item.menu = makeMenu()
     }
 
+    func render(workBuddy result: WorkBuddyResult) {
+        workBuddyResult = result
+        render(display: currentDisplay)
+        item.menu = makeMenu()
+    }
+
     func setStatusPreferences(_ preferences: StatusBarPreferences) {
         statusPreferences = preferences
         render(display: currentDisplay)
@@ -117,8 +124,21 @@ final class StatusItemController: NSObject, NSMenuDelegate {
             button.alignment = .left
             button.attributedTitle = renderedTitle
         }
-        button.toolTip = display.tooltip
-        button.setAccessibilityLabel(display.tooltip)
+        let deepSeekDescription: String
+        if let balance = deepSeekSnapshot?.cnyBalance {
+            let value = balance.total.formatted(.number.precision(.fractionLength(2)))
+            let status = deepSeekState == .live ? "" : " · 上次记录"
+            deepSeekDescription = "DeepSeek：余额 ¥\(value)\(status)"
+        } else {
+            deepSeekDescription = "DeepSeek：暂无余额"
+        }
+        let codexLines = display.tooltip.components(separatedBy: "\n").filter { line in
+            !(display.detailStatusText?.hasPrefix("实时 · ") == true && line == display.detailStatusText)
+        }
+        let tooltip = (["Codex"] + codexLines + [deepSeekDescription] + workBuddyDescription.components(separatedBy: "\n"))
+            .joined(separator: "\n\n")
+        button.toolTip = tooltip
+        button.setAccessibilityLabel(tooltip)
     }
 
     private func statusTitle(display: QuotaDisplay) -> NSAttributedString {
@@ -166,7 +186,28 @@ final class StatusItemController: NSObject, NSMenuDelegate {
             if title.length > 0 { title.append(separator("｜")) }
             title.append(deepSeekGroup)
         }
+        if statusPreferences.showWorkBuddyRing || statusPreferences.showWorkBuddyBalance {
+            if title.length > 0 { title.append(separator("｜")) }
+            let snapshot = workBuddyResult.snapshot
+            let percent = snapshot?.remainingPercent
+            let alert = percent.map { QuotaNormalizer.alert(forRemaining: $0) } ?? .unknown
+            let amount = snapshot.map { NSDecimalNumber(decimal: $0.remaining).doubleValue.formatted(.number.precision(.fractionLength(0...2))) } ?? "--"
+            let row = QuotaRingRenderer.MetricRow(remainingPercent: percent, alert: alert, text: statusPreferences.showWorkBuddyBalance ? amount : "")
+            title.append(stackedMetrics([row], muted: workBuddyResult.state != .live, showsRing: statusPreferences.showWorkBuddyRing))
+        }
         return title
+    }
+
+    private var workBuddyDescription: String {
+        guard let snapshot = workBuddyResult.snapshot else { return workBuddyResult.state == .signInRequired ? "WorkBuddy：登录已失效，请重新登录" : "WorkBuddy：暂无积分数据" }
+        let amount = NSDecimalNumber(decimal: snapshot.remaining).doubleValue.formatted(.number.precision(.fractionLength(0...2)))
+        let used = workBuddyResult.usage?.today().map { NSDecimalNumber(decimal: $0).doubleValue.formatted(.number.precision(.fractionLength(0...2))) } ?? "--"
+        let stamp = snapshot.updatedAt.formatted(date: .abbreviated, time: .shortened)
+        let state = workBuddyResult.state == .live ? "实时" : (workBuddyResult.state == .signInRequired ? "登录已失效，请重新登录 · 上次记录" : "暂时无法更新 · 上次记录")
+        let expiry = workBuddyResult.expiry.map { $0.display() } ?? "到期信息暂不可用"
+        var lines = ["WorkBuddy：剩余 \(amount) 积分", "今日使用约 \(used) 积分", expiry]
+        if workBuddyResult.state != .live { lines.append("\(state) · \(stamp)") }
+        return lines.joined(separator: "\n")
     }
 
     private func separator(_ text: String) -> NSAttributedString {
@@ -218,6 +259,10 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         let deepSeek = NSMenuItem()
         deepSeek.view = DeepSeekMenuItemView(snapshot: deepSeekSnapshot, state: deepSeekState, width: contentWidth)
         menu.addItem(deepSeek)
+        menu.addItem(.separator())
+        let workBuddy = NSMenuItem()
+        workBuddy.view = WorkBuddyMenuItemView(result: workBuddyResult, width: contentWidth)
+        menu.addItem(workBuddy)
         if let errorMessage {
             let error = NSMenuItem()
             error.view = StatusMessageMenuItemView(text: errorMessage, width: contentWidth)

@@ -30,6 +30,8 @@ public struct StatusBarPreferences: Codable, Equatable, Sendable {
     public var showCodexRing: Bool
     public var showCodexQuota: Bool
     public var showDeepSeekBalance: Bool
+    public var showWorkBuddyRing: Bool
+    public var showWorkBuddyBalance: Bool
 
     private static let key = "CodexQuotaMenu.statusBarPreferences.v1"
     private static let migrationKey = "CodexQuotaMenu.statusBarPreferences.migrated"
@@ -38,6 +40,8 @@ public struct StatusBarPreferences: Codable, Equatable, Sendable {
         case showCodexRing
         case showCodexQuota
         case showDeepSeekBalance
+        case showWorkBuddyRing
+        case showWorkBuddyBalance
         case mode
         case modes
     }
@@ -46,10 +50,14 @@ public struct StatusBarPreferences: Codable, Equatable, Sendable {
         self.showCodexRing = showCodexRing
         self.showCodexQuota = showCodexQuota
         self.showDeepSeekBalance = showDeepSeekBalance
+        self.showWorkBuddyRing = false
+        self.showWorkBuddyBalance = false
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        showWorkBuddyRing = try container.decodeIfPresent(Bool.self, forKey: .showWorkBuddyRing) ?? false
+        showWorkBuddyBalance = try container.decodeIfPresent(Bool.self, forKey: .showWorkBuddyBalance) ?? false
         if let ring = try container.decodeIfPresent(Bool.self, forKey: .showCodexRing) {
             showCodexRing = ring
             showCodexQuota = try container.decodeIfPresent(Bool.self, forKey: .showCodexQuota) ?? true
@@ -70,6 +78,8 @@ public struct StatusBarPreferences: Codable, Equatable, Sendable {
         try container.encode(showCodexRing, forKey: .showCodexRing)
         try container.encode(showCodexQuota, forKey: .showCodexQuota)
         try container.encode(showDeepSeekBalance, forKey: .showDeepSeekBalance)
+        try container.encode(showWorkBuddyRing, forKey: .showWorkBuddyRing)
+        try container.encode(showWorkBuddyBalance, forKey: .showWorkBuddyBalance)
     }
 
     public static func load(from defaults: UserDefaults = .standard) -> Self {

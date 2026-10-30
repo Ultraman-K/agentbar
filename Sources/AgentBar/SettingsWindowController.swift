@@ -26,6 +26,8 @@ final class SettingsWindowController: NSWindowController {
     }
 
     private let onSave: (SettingsDraft) -> Void
+    private let onWorkBuddySignIn: () -> Void
+    private let onWorkBuddySignOut: () -> Void
     private let onTestDeepSeek: (String, @escaping (DeepSeekTestOutcome) -> Void) -> Void
     private var preferences: StatusBarPreferences
     private var proxyConfiguration: ProxyConfiguration
@@ -46,11 +48,14 @@ final class SettingsWindowController: NSWindowController {
     private let ringCheck = SettingsCheckControl(title: "圆环", target: nil, action: nil)
     private let quotaCheck = SettingsCheckControl(title: "额度数字", target: nil, action: nil)
     private let balanceCheck = SettingsCheckControl(title: "余额", target: nil, action: nil)
+    private let wbRingCheck = SettingsCheckControl(title: "圆环", target: nil, action: nil)
+    private let wbBalanceCheck = SettingsCheckControl(title: "剩余积分", target: nil, action: nil)
     private var chipBoxes: [ObjectIdentifier: SettingsBox] = [:]
     private let launchSwitch = SettingsSwitchControl(target: nil, action: nil)
 
     private let apiKeyField = SettingsSecureTextField()
     private let keyStatusRow = SettingsStatusRow()
+    private let wbStatusRow = SettingsStatusRow()
     private let proxyHostField = SettingsTextField()
     private let proxyPortField = SettingsTextField()
     private let proxyStatusRow = SettingsStatusRow()
@@ -75,13 +80,18 @@ final class SettingsWindowController: NSWindowController {
         title: "测试连接", role: .plain, target: nil, action: #selector(testDeepSeek)
     )
 
+    private let wbSignInButton = SettingsButton(title: "取消登录", role: .plain, target: nil, action: #selector(signInWorkBuddy))
+    private let wbSignOutButton = SettingsButton(title: "退出登录", role: .danger, target: nil, action: #selector(signOutWorkBuddy))
+
     init(
         preferences: StatusBarPreferences,
         proxy: ProxyConfiguration,
         hasAPIKey: Bool,
         launchAtLogin: Bool = false,
         onSave: @escaping (SettingsDraft) -> Void,
-        onTestDeepSeek: @escaping (String, @escaping (DeepSeekTestOutcome) -> Void) -> Void
+        onTestDeepSeek: @escaping (String, @escaping (DeepSeekTestOutcome) -> Void) -> Void,
+        onWorkBuddySignIn: @escaping () -> Void,
+        onWorkBuddySignOut: @escaping () -> Void
     ) {
         self.preferences = preferences
         self.proxyConfiguration = proxy
@@ -89,6 +99,8 @@ final class SettingsWindowController: NSWindowController {
         self.launchAtLoginEnabled = launchAtLogin
         self.onSave = onSave
         self.onTestDeepSeek = onTestDeepSeek
+        self.onWorkBuddySignIn = onWorkBuddySignIn
+        self.onWorkBuddySignOut = onWorkBuddySignOut
         let window = NSWindow(
             contentRect: NSRect(
                 x: 0,
@@ -111,9 +123,10 @@ final class SettingsWindowController: NSWindowController {
             networkSaveButton,
             removeKeyButton,
             showKeyButton,
-            testKeyButton
+            testKeyButton, wbSignInButton, wbSignOutButton
         ].forEach { $0.target = self }
 
+        wbSignInButton.title = "登录"
         window.contentView = makeContent()
         renderSection()
         window.center()
@@ -261,7 +274,7 @@ final class SettingsWindowController: NSWindowController {
     // MARK: - General panel
 
     private func buildGeneralView() {
-        [ringCheck, quotaCheck, balanceCheck].forEach {
+        [ringCheck, quotaCheck, balanceCheck, wbRingCheck, wbBalanceCheck].forEach {
             $0.target = self
             $0.action = #selector(elementChanged)
         }
@@ -280,9 +293,14 @@ final class SettingsWindowController: NSWindowController {
             ),
             Row(view: chipRow([balanceCheck]), spacingAfter: 0)
         ])
+        let wbBlock = stack([
+            Row(view: VendorHeadingRow(title: "WorkBuddy", brand: "workbuddy-mark", fallbackSymbol: "sparkles"), spacingAfter: SettingsMetrics.vendorBlockSpacing),
+            Row(view: chipRow([wbRingCheck, wbBalanceCheck]), spacingAfter: 0)
+        ])
         let vendorConfig = stack([
             Row(view: codexBlock, spacingAfter: SettingsMetrics.vendorGroupSpacing),
-            Row(view: deepSeekBlock, spacingAfter: 0)
+            Row(view: deepSeekBlock, spacingAfter: SettingsMetrics.vendorGroupSpacing),
+            Row(view: wbBlock, spacingAfter: 0)
         ])
         let contentGroup = stack([
             Row(view: label("菜单栏内容"), spacingAfter: SettingsMetrics.labelSpacing),
@@ -337,6 +355,8 @@ final class SettingsWindowController: NSWindowController {
         preferences.showCodexRing = ringCheck.isOn
         preferences.showCodexQuota = quotaCheck.isOn
         preferences.showDeepSeekBalance = balanceCheck.isOn
+        preferences.showWorkBuddyRing = wbRingCheck.isOn
+        preferences.showWorkBuddyBalance = wbBalanceCheck.isOn
         refreshChips()
     }
 
@@ -348,11 +368,13 @@ final class SettingsWindowController: NSWindowController {
         ringCheck.isOn = preferences.showCodexRing
         quotaCheck.isOn = preferences.showCodexQuota
         balanceCheck.isOn = preferences.showDeepSeekBalance
+        wbRingCheck.isOn = preferences.showWorkBuddyRing
+        wbBalanceCheck.isOn = preferences.showWorkBuddyBalance
         refreshChips()
     }
 
     private func refreshChips() {
-        [ringCheck, quotaCheck, balanceCheck].forEach { check in
+        [ringCheck, quotaCheck, balanceCheck, wbRingCheck, wbBalanceCheck].forEach { check in
             guard let box = chipBoxes[ObjectIdentifier(check)] else { return }
             box.isChosen = check.isOn
         }
@@ -393,7 +415,7 @@ final class SettingsWindowController: NSWindowController {
         let panel = stack([
             Row(view: titleLabel("供应商配置"), spacingAfter: SettingsMetrics.titleSpacing),
             Row(
-                view: subtitleLabel("MVP 只管理 Codex 与 DeepSeek 两个数据源。"),
+                view: subtitleLabel("管理余额与积分数据源。"),
                 spacingAfter: SettingsMetrics.subtitleSpacing
             ),
             Row(view: headerGroup, spacingAfter: SettingsMetrics.groupSpacing),
@@ -403,7 +425,11 @@ final class SettingsWindowController: NSWindowController {
             ),
             Row(view: keyGroup, spacingAfter: SettingsMetrics.groupSpacing),
             Row(view: keyStatusRow, spacingAfter: SettingsMetrics.footerSpacing),
-            Row(view: footer, spacingAfter: 0)
+            Row(view: footer, spacingAfter: SettingsMetrics.groupSpacing),
+            Row(view: label("WorkBuddy"), spacingAfter: SettingsMetrics.labelSpacing),
+            Row(view: help("通过浏览器登录，凭据保存在本机钥匙串。"), spacingAfter: SettingsMetrics.helpSpacing),
+            Row(view: wbStatusRow, spacingAfter: SettingsMetrics.helpSpacing),
+            Row(view: footerRow([wbSignInButton, wbSignOutButton]), spacingAfter: 0)
         ])
         pin(panel, to: providersView)
         panelStacks[.providers] = panel
@@ -519,6 +545,17 @@ final class SettingsWindowController: NSWindowController {
             ]
         )
     }
+
+    func setWorkBuddySigningIn(_ signingIn: Bool) {
+        wbSignInButton.title = signingIn ? "取消登录" : "登录"
+    }
+
+    func setWorkBuddyStatus(_ text: String, failure: Bool = false) {
+        wbStatusRow.render(symbol: failure ? "exclamationmark.circle" : "person.circle", text: text, level: failure ? .failure : .normal)
+    }
+
+    @objc private func signInWorkBuddy() { onWorkBuddySignIn() }
+    @objc private func signOutWorkBuddy() { onWorkBuddySignOut() }
 
     // MARK: - Actions
 

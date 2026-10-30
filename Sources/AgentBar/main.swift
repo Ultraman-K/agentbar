@@ -11,6 +11,11 @@ application.run()
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var coordinator: RateLimitCoordinator?
     private var deepSeekCoordinator: DeepSeekBalanceCoordinator?
+    private var workBuddyCoordinator: WorkBuddyCoordinator?
+    private var workBuddyTask: Task<Void, Never>?
+    private var workBuddyLoginTask: Task<Void, Never>?
+    private var workBuddyTimer: Timer?
+    private var workBuddyGeneration = 0
     private var statusItem: StatusItemController?
     private var refreshTimer: Timer?
     private var deepSeekTimer: Timer?
@@ -38,6 +43,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         proxyConfiguration = proxyStore.load()
         coordinator = makeCoordinator()
         deepSeekCoordinator = makeDeepSeekCoordinator()
+        do { workBuddyCoordinator = try makeWorkBuddyCoordinator() }
+        catch { Task { await logger.log(level: .error, component: "workbuddy", message: "无法读取登录信息或缓存") } }
         launchAtLoginManager = LaunchAtLoginManager(
             executableURL: URL(fileURLWithPath: CommandLine.arguments[0]),
             codexURL: locator.resolve()
@@ -73,6 +80,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if let deepSeekCoordinator = self.deepSeekCoordinator {
                 self.statusItem?.render(deepSeek: await deepSeekCoordinator.loadCachedSnapshot())
             }
+            if let wb = self.workBuddyCoordinator { self.statusItem?.render(workBuddy: await wb.current()) }
             self.refreshAll()
         }
     }
@@ -81,6 +89,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Task { await logger.log(level: .info, component: "app", message: "terminating") }
         refreshTimer?.invalidate()
         deepSeekTimer?.invalidate()
+        workBuddyTimer?.invalidate()
+        workBuddyTask?.cancel()
+        workBuddyLoginTask?.cancel()
         refreshTask?.cancel()
         deepSeekTask?.cancel()
         if let wakeObserver { NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver) }
@@ -92,6 +103,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func refreshAll() {
         refresh()
         refreshDeepSeek()
+        refreshWorkBuddy()
     }
 
     private func refresh() {
@@ -243,6 +255,89 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return URLSessionDeepSeekHTTPClient(session: URLSession(configuration: configuration))
     }
 
+    private func makeWorkBuddyCoordinator() throws -> WorkBuddyCoordinator {
+        let cacheURL = URL(fileURLWithPath: NSHomeDirectory())
+            .appending(path: "Library/Application Support/CodexQuotaMenu/workbuddy-credits-cache.json")
+        return try WorkBuddyCoordinator(client: makeDeepSeekHTTPClient(), cacheURL: cacheURL)
+    }
+
+    private func refreshWorkBuddy() {
+        guard workBuddyTask == nil, let coordinator = workBuddyCoordinator else { return }
+        let generation = workBuddyGeneration
+        workBuddyTask = Task { [weak self] in
+            let result = await coordinator.refresh()
+            guard let self, self.workBuddyGeneration == generation else { return }
+            self.statusItem?.render(workBuddy: result)
+            self.settingsWindow?.setWorkBuddyStatus(Self.workBuddyStatus(result))
+            self.workBuddyTask = nil
+            self.workBuddyTimer?.invalidate()
+            self.workBuddyTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: false) { [weak self] _ in
+                Task { @MainActor in self?.refreshWorkBuddy() }
+            }
+        }
+    }
+
+    private static func workBuddyStatus(_ result: WorkBuddyResult) -> String {
+        switch result.state {
+        case .signedOut: "未登录"
+        case .live: "已登录"
+        case .lastKnown: "暂时无法更新，显示上次记录"
+        case .signInRequired: "登录已失效，请重新登录"
+        case .unavailable: "暂时无法获取积分"
+        }
+    }
+
+    private func signInWorkBuddy() {
+        if let task = workBuddyLoginTask { task.cancel(); return }
+        guard let coordinator = workBuddyCoordinator else {
+            settingsWindow?.setWorkBuddyStatus("无法读取登录信息，请检查钥匙串", failure: true)
+            return
+        }
+        let auth = WorkBuddyAuthProvider(client: makeDeepSeekHTTPClient())
+        settingsWindow?.setWorkBuddySigningIn(true)
+        settingsWindow?.setWorkBuddyStatus("正在打开登录页面…")
+        workBuddyLoginTask = Task { [weak self] in
+            defer { self?.workBuddyLoginTask = nil; self?.settingsWindow?.setWorkBuddySigningIn(false) }
+            do {
+                let login = try await auth.begin()
+                guard NSWorkspace.shared.open(login.url) else { throw WorkBuddyAuthError.invalidResponse }
+                self?.settingsWindow?.setWorkBuddyStatus("请在浏览器中完成登录")
+                let value = try await auth.finish(login)
+                try Task.checkCancellation()
+                guard let self else { return }
+                self.workBuddyGeneration += 1
+                let previousRefresh = self.workBuddyTask
+                previousRefresh?.cancel()
+                await previousRefresh?.value
+                try Task.checkCancellation()
+                self.workBuddyTask = nil
+                try await coordinator.signIn(value)
+                self.settingsWindow?.setWorkBuddyStatus("已登录")
+                self.refreshWorkBuddy()
+            } catch is CancellationError {
+                self?.settingsWindow?.setWorkBuddyStatus("登录已取消")
+            } catch {
+                self?.settingsWindow?.setWorkBuddyStatus("登录失败，请重试", failure: true)
+            }
+        }
+    }
+
+    private func signOutWorkBuddy() {
+        workBuddyGeneration += 1
+        workBuddyLoginTask?.cancel()
+        workBuddyTask?.cancel()
+        workBuddyTask = nil
+        workBuddyTimer?.invalidate()
+        guard let coordinator = workBuddyCoordinator else { return }
+        Task { [weak self] in
+            do {
+                try await coordinator.signOut()
+                self?.statusItem?.render(workBuddy: await coordinator.current())
+                self?.settingsWindow?.setWorkBuddyStatus("未登录")
+            } catch { self?.settingsWindow?.setWorkBuddyStatus("退出失败，请重试", failure: true) }
+        }
+    }
+
     private func showSettings(section: SettingsWindowController.Section = .general) {
         if settingsWindow == nil {
             let hasKey = (try? deepSeekCredentialStore.read()) != nil
@@ -254,8 +349,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 onSave: { [weak self] draft in self?.applySettings(draft) },
                 onTestDeepSeek: { [weak self] key, completion in
                     self?.testDeepSeek(key, completion: completion)
-                }
+                },
+                onWorkBuddySignIn: { [weak self] in self?.signInWorkBuddy() },
+                onWorkBuddySignOut: { [weak self] in self?.signOutWorkBuddy() }
             )
+        }
+        if let coordinator = workBuddyCoordinator {
+            Task { [weak self] in self?.settingsWindow?.setWorkBuddyStatus(Self.workBuddyStatus(await coordinator.current())) }
         }
         settingsWindow?.show(section: section)
     }
@@ -411,12 +511,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         updatesTask = nil
         let previousCoordinator = coordinator
         let previousDeepSeekCoordinator = deepSeekCoordinator
+        workBuddyGeneration += 1
+        workBuddyLoginTask?.cancel()
+        workBuddyTask?.cancel()
+        workBuddyTask = nil
+        workBuddyTimer?.invalidate()
         Task { @MainActor [weak self] in
             await previousCoordinator?.stop()
             _ = previousDeepSeekCoordinator
             guard let self else { return }
             self.coordinator = self.makeCoordinator()
             self.deepSeekCoordinator = self.makeDeepSeekCoordinator()
+            do { self.workBuddyCoordinator = try self.makeWorkBuddyCoordinator() }
+            catch { self.workBuddyCoordinator = nil; self.statusItem?.setError("无法读取 WorkBuddy 登录信息") }
             self.refreshAll()
         }
     }

@@ -104,3 +104,48 @@ private func textLabel(_ text: String, size: CGFloat, weight: NSFont.Weight) -> 
     label.lineBreakMode = .byTruncatingTail
     return label
 }
+
+@MainActor
+final class WorkBuddyMenuItemView: NSView {
+    init(result: WorkBuddyResult, width: CGFloat) {
+        super.init(frame: NSRect(x: 0, y: 0, width: width, height: 190))
+        let amount = result.snapshot.map { NSDecimalNumber(decimal: $0.remaining).doubleValue.formatted(.number.precision(.fractionLength(0...2))) } ?? "--"
+        let used = result.usage?.today().map { NSDecimalNumber(decimal: $0).doubleValue.formatted(.number.precision(.fractionLength(0...2))) } ?? "--"
+        let expiry = result.expiry.map { $0.display() } ?? "到期信息暂不可用"
+        let formatter = DateFormatter()
+        formatter.locale = .current
+        formatter.dateFormat = "M/d HH:mm"
+        let since = result.usage?.since.map { "本机估算 · 自 \(formatter.string(from: $0))" } ?? "尚未开始统计"
+        let rows = ["WorkBuddy", "剩余积分  \(amount)", "今日使用约  \(used)", expiry, since]
+        let positions: [CGFloat] = [163, 139, 115, 71, 47]
+        for (index, text) in rows.enumerated() {
+            let label = textLabel(text, size: index == 0 ? 16 : 12, weight: index == 0 ? .medium : .regular)
+            label.frame = NSRect(x: 14, y: positions[index], width: width - 28, height: index == 3 ? 40 : 20)
+            if index == 3 {
+                label.maximumNumberOfLines = 2
+                label.lineBreakMode = .byWordWrapping
+            }
+            if index > 0 { label.textColor = .secondaryLabelColor }
+            addSubview(label)
+        }
+
+        let freshnessText: String
+        if let updatedAt = result.snapshot?.updatedAt {
+            formatter.dateFormat = Calendar.current.isDateInToday(updatedAt) ? "'今天' HH:mm" : "M月d日 HH:mm"
+            let prefix = result.state == .live ? "实时" : (result.state == .signInRequired ? "需重新登录" : "上次更新")
+            freshnessText = "\(prefix) · \(formatter.string(from: updatedAt))"
+        } else {
+            freshnessText = result.state == .signInRequired ? "登录已失效，请重新登录" : "登录后查看积分"
+        }
+        let freshness = textLabel(freshnessText, size: 12, weight: .regular)
+        freshness.textColor = result.state == .live ? .systemGreen : .secondaryLabelColor
+        let dot = NSView(frame: NSRect(x: 14, y: 20, width: 8, height: 8))
+        dot.wantsLayer = true
+        dot.layer?.cornerRadius = 4
+        dot.layer?.backgroundColor = (result.state == .live ? NSColor.systemGreen : NSColor.secondaryLabelColor).cgColor
+        addSubview(dot)
+        freshness.frame = NSRect(x: 29, y: 15, width: bounds.width - 43, height: 18)
+        addSubview(freshness)
+    }
+    required init?(coder: NSCoder) { nil }
+}
