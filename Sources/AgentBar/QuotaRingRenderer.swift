@@ -22,29 +22,31 @@ enum QuotaRingRenderer {
         var isDetail = false
     }
 
-    private static let ringSize: CGFloat = 9
-    private static let fontSize: CGFloat = 9
-    /// Fixed, deliberately not the font's line height (10.6pt at 9pt): two of those would
-    /// overflow the menu bar. Text is centered on its cap height instead.
-    private static let rowHeight: CGFloat = 9
     private static let rowSpacing: CGFloat = 1
     private static let ringTextGap: CGFloat = 2
 
     /// Draws the rows top-to-bottom, each row being an optional ring with its text to the right.
     /// A status bar button renders a single line, so the stack has to be baked into one image.
-    static func stackedImage(rows: [MetricRow], muted: Bool, showsRing: Bool = true) -> NSImage {
+    static func stackedImage(rows: [MetricRow], muted: Bool, showsRing: Bool = true, fontSize: CGFloat, ringSize: CGFloat) -> NSImage {
+        let rowHeight = max(fontSize, showsRing ? ringSize : 0)
         let font = NSFont.monospacedDigitSystemFont(ofSize: fontSize, weight: .regular)
-        let leading = showsRing ? ringSize + ringTextGap : 0
-        func width(_ text: String) -> CGFloat {
-            ceil((text as NSString).size(withAttributes: [.font: font]).width)
-        }
         let timed = rows.contains { $0.countdown != nil }
-        let percentWidth = timed && rows.contains { !$0.text.isEmpty } ? width("100%") : 0
-        let timerWidth = timed ? max(width("6d23h"), width("23:59")) : 0
-        let contentWidth = rows.map { row in
-            if timed { return leading + percentWidth + (percentWidth > 0 ? 3 : 0) + timerWidth }
-            return (row.isDetail ? 0 : leading) + width(row.text)
-        }.max() ?? 0
+        let leading = showsRing ? ringSize + (timed ? 1.5 : ringTextGap) : 0
+        func width(_ text: String) -> CGFloat {
+            (text as NSString).size(withAttributes: [.font: font]).width
+        }
+        let percentWidth = timed ? rows.map { width($0.text) }.max() ?? 0 : 0
+        let gap: CGFloat = percentWidth > 0 ? 2 : 0
+        let times = rows.map { $0.countdown?.components(separatedBy: "\u{2009}") ?? [] }
+        let firstWidth = times.filter { $0.count == 2 }.map { width($0[0]) }.max() ?? 0
+        let space = ("\u{2009}" as NSString).size(withAttributes: [.font: font]).width
+        let contentWidth: CGFloat
+        if timed {
+            let timeWidth = firstWidth > 0 ? firstWidth + space + width("59m") : width("<1m")
+            contentWidth = ceil(leading + percentWidth + gap + timeWidth)
+        } else {
+            contentWidth = ceil(rows.map { ($0.isDetail ? 0 : leading) + width($0.text) }.max() ?? 0)
+        }
         let size = NSSize(
             width: contentWidth,
             height: rowHeight * CGFloat(rows.count) + rowSpacing * CGFloat(max(0, rows.count - 1))
@@ -77,7 +79,14 @@ enum QuotaRingRenderer {
                 if let countdown = row.countdown {
                     let x = leading + percentWidth - width(row.text)
                     (row.text as NSString).draw(at: NSPoint(x: x, y: y), withAttributes: attributes)
-                    (countdown as NSString).draw(at: NSPoint(x: size.width - width(countdown), y: y), withAttributes: attributes)
+                    let start = leading + percentWidth + gap
+                    let parts = times[index]
+                    if parts.count == 2 {
+                        (parts[0] as NSString).draw(at: NSPoint(x: start + firstWidth - width(parts[0]), y: y), withAttributes: attributes)
+                        (parts[1] as NSString).draw(at: NSPoint(x: start + firstWidth + space, y: y), withAttributes: attributes)
+                    } else {
+                        (countdown as NSString).draw(at: NSPoint(x: start, y: y), withAttributes: attributes)
+                    }
                 } else {
                     (row.text as NSString).draw(at: NSPoint(x: row.isDetail ? 0 : leading, y: y), withAttributes: attributes)
                 }

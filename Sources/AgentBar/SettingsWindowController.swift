@@ -45,6 +45,11 @@ final class SettingsWindowController: NSWindowController {
     private var proxyCards: [ProxyMode: SettingsCardControl] = [:]
     private var panelStacks: [Section: NSStackView] = [:]
 
+    private let fontStepper = NSStepper()
+    private let ringStepper = NSStepper()
+    private let fontValue = NSTextField(labelWithString: "")
+    private let ringValue = NSTextField(labelWithString: "")
+    private let sizePreview = NSImageView()
     private let ringCheck = SettingsCheckControl(title: "圆环", target: nil, action: nil)
     private let quotaCheck = SettingsCheckControl(title: "额度数字", target: nil, action: nil)
     private let countdownCheck = SettingsCheckControl(title: "重置倒计时", target: nil, action: nil)
@@ -312,12 +317,39 @@ final class SettingsWindowController: NSWindowController {
             Row(view: deepSeekBlock, spacingAfter: SettingsMetrics.vendorGroupSpacing),
             Row(view: wbBlock, spacingAfter: 0)
         ])
+        func sizeControl(_ title: String, _ stepper: NSStepper, _ value: NSTextField, _ range: ClosedRange<Double>) -> NSStackView {
+            stepper.minValue = range.lowerBound
+            stepper.maxValue = range.upperBound
+            stepper.increment = 0.25
+            stepper.valueWraps = false
+            stepper.setAccessibilityLabel(title)
+            stepper.target = self
+            stepper.action = #selector(sizeChanged)
+            value.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
+            value.alignment = .right
+            value.widthAnchor.constraint(equalToConstant: 54).isActive = true
+            let group = NSStackView(views: [label(title), value, stepper])
+            group.spacing = 5
+            return group
+        }
+        // Keep the steppers stationary as the preview changes size.
+        sizePreview.widthAnchor.constraint(equalToConstant: 90).isActive = true
+        sizePreview.heightAnchor.constraint(equalToConstant: 22).isActive = true
+        sizePreview.imageScaling = .scaleNone
+        sizePreview.setAccessibilityLabel("菜单栏尺寸预览")
+        let sizes = NSStackView(views: [
+            sizeControl("字号", fontStepper, fontValue, StatusBarPreferences.fontRange),
+            sizeControl("圆环直径", ringStepper, ringValue, StatusBarPreferences.ringRange),
+            sizePreview
+        ])
+        sizes.spacing = 22
         let contentGroup = stack([
             Row(view: label("菜单栏内容"), spacingAfter: SettingsMetrics.labelSpacing),
             Row(
                 view: help("状态栏不显示供应商图标；重置次数只在展开菜单展示。"),
                 spacingAfter: SettingsMetrics.vendorGroupSpacing
             ),
+            Row(view: sizes, spacingAfter: SettingsMetrics.vendorGroupSpacing),
             Row(view: vendorConfig, spacingAfter: 0)
         ])
 
@@ -379,7 +411,21 @@ final class SettingsWindowController: NSWindowController {
         launchAtLoginEnabled = launchSwitch.isOn
     }
 
+    @objc private func sizeChanged() {
+        preferences.fontSize = fontStepper.doubleValue
+        preferences.ringSize = ringStepper.doubleValue
+        fontValue.stringValue = String(format: "%.2f pt", preferences.fontSize)
+        ringValue.stringValue = String(format: "%.2f pt", preferences.ringSize)
+        sizePreview.image = QuotaRingRenderer.stackedImage(rows: [
+            .init(remainingPercent: 55, alert: .normal, text: "55%", countdown: "2h\u{2009}09m"),
+            .init(remainingPercent: 90, alert: .normal, text: "90%", countdown: "5d\u{2009}22h")
+        ], muted: false, fontSize: preferences.fontSize, ringSize: preferences.ringSize)
+    }
+
     private func syncElements() {
+        fontStepper.doubleValue = preferences.fontSize
+        ringStepper.doubleValue = preferences.ringSize
+        sizeChanged()
         ringCheck.isOn = preferences.showCodexRing
         quotaCheck.isOn = preferences.showCodexQuota
         countdownCheck.isOn = preferences.showCodexCountdown

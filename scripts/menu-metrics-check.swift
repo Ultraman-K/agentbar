@@ -3,8 +3,8 @@ import Foundation
 @main struct Check {
     static func main() throws {
         let now = Date(timeIntervalSinceReferenceDate: 800_000_000)
-        for (seconds, expected) in [(547200, "6d8h"), (86400, "1d0h"), (86399, "23:59"),
-                                    (14880, "4:08"), (60, "0:01"), (59, "<1m"), (0, "↻"), (-60, "↻")] {
+        for (seconds, expected) in [(547200, "6d\u{2009}08h"), (86400, "1d\u{2009}00h"), (86399, "23h\u{2009}59m"),
+                                    (14880, "4h\u{2009}08m"), (60, "0h\u{2009}01m"), (59, "<1m"), (0, "↻"), (-60, "↻")] {
             precondition(MenuMetrics.countdown(to: now.addingTimeInterval(Double(seconds)), now: now) == expected)
         }
         precondition(MenuMetrics.countdown(to: nil, now: now) == "--")
@@ -27,6 +27,12 @@ import Foundation
         let old = Data(#"{"showCodexRing":false,"showCodexQuota":false,"showGeminiQuota":true}"#.utf8)
         var prefs = try JSONDecoder().decode(StatusBarPreferences.self, from: old)
         precondition(!prefs.showCodexCountdown && prefs.showGeminiCountdown && prefs.showWorkBuddyDetail)
+        precondition(prefs.fontSize == 9.25 && prefs.ringSize == 9.5)
+        let invalid = Data(#"{"fontSize":100,"ringSize":-1}"#.utf8)
+        let defaults = try JSONDecoder().decode(StatusBarPreferences.self, from: invalid)
+        precondition(defaults.fontSize == 9.25 && defaults.ringSize == 9.5)
+        prefs.fontSize = 10.25
+        prefs.ringSize = 8
         prefs.showWorkBuddyDetail = false
         prefs.showCodexCountdown = true
         prefs.showGeminiCountdown = false

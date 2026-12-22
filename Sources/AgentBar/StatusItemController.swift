@@ -126,7 +126,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
             let renderedTitle = NSMutableAttributedString(attributedString: title)
             renderedTitle.addAttribute(
                 .font,
-                value: NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .regular),
+                value: NSFont.monospacedDigitSystemFont(ofSize: 13 + statusPreferences.fontSize - StatusBarPreferences.defaultFontSize, weight: .regular),
                 range: NSRange(location: 0, length: renderedTitle.length)
             )
             let measuredWidth = ceil(renderedTitle.size().width)
@@ -219,7 +219,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         hover.regions.removeAll()
         func append(_ group: NSAttributedString, for provider: QuotaHoverPanel.Provider) {
             guard group.length > 0 else { return }
-            if title.length > 0 { title.append(separator("｜")) }
+            if title.length > 0 { title.append(separator("\u{2009}|\u{2009}")) }
             let start = title.length
             title.append(group)
             hover.regions.append((provider, NSRange(location: start, length: group.length)))
@@ -279,7 +279,10 @@ final class StatusItemController: NSObject, NSMenuDelegate {
 
     /// The rows share one image because a status bar button only renders a single line.
     private func stackedMetrics(_ rows: [QuotaRingRenderer.MetricRow], muted: Bool, showsRing: Bool) -> NSAttributedString {
-        let image = QuotaRingRenderer.stackedImage(rows: rows, muted: muted, showsRing: showsRing)
+        let image = QuotaRingRenderer.stackedImage(
+            rows: rows, muted: muted, showsRing: showsRing,
+            fontSize: statusPreferences.fontSize, ringSize: statusPreferences.ringSize
+        )
         let attachment = NSTextAttachment()
         attachment.image = image
         attachment.bounds = NSRect(

@@ -27,6 +27,11 @@ public struct StatusBarModeSettings: Codable, Equatable, Sendable {
 }
 
 public struct StatusBarPreferences: Codable, Equatable, Sendable {
+    public static let fontRange = 8.0...10.5
+    public static let ringRange = 7.0...10.5
+    public static let defaultFontSize = 9.25
+    public var fontSize = Self.defaultFontSize
+    public var ringSize = 9.5
     public var showCodexRing: Bool
     public var showCodexQuota: Bool
     public var showCodexCountdown: Bool = true
@@ -42,6 +47,7 @@ public struct StatusBarPreferences: Codable, Equatable, Sendable {
     private static let migrationKey = "CodexQuotaMenu.statusBarPreferences.migrated"
 
     private enum CodingKeys: String, CodingKey {
+        case fontSize, ringSize
         case showCodexRing
         case showCodexQuota
         case showCodexCountdown
@@ -70,6 +76,12 @@ public struct StatusBarPreferences: Codable, Equatable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        if let value = try container.decodeIfPresent(Double.self, forKey: .fontSize), Self.fontRange.contains(value) {
+            fontSize = value
+        }
+        if let value = try container.decodeIfPresent(Double.self, forKey: .ringSize), Self.ringRange.contains(value) {
+            ringSize = value
+        }
         showGeminiRing = try container.decodeIfPresent(Bool.self, forKey: .showGeminiRing) ?? true
         showGeminiQuota = try container.decodeIfPresent(Bool.self, forKey: .showGeminiQuota) ?? true
         showWorkBuddyRing = try container.decodeIfPresent(Bool.self, forKey: .showWorkBuddyRing) ?? false
@@ -95,6 +107,8 @@ public struct StatusBarPreferences: Codable, Equatable, Sendable {
 
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(fontSize, forKey: .fontSize)
+        try container.encode(ringSize, forKey: .ringSize)
         try container.encode(showCodexRing, forKey: .showCodexRing)
         try container.encode(showCodexQuota, forKey: .showCodexQuota)
         try container.encode(showCodexCountdown, forKey: .showCodexCountdown)

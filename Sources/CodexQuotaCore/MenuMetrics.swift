@@ -8,8 +8,8 @@ public enum MenuMetrics {
         let minutes = Int(seconds / 60)
         if minutes < 1 { return "<1m" }
         let hours = minutes / 60
-        if hours >= 24 { return "\(hours / 24)d\(hours % 24)h" }
-        return String(format: "%d:%02d", hours, minutes % 60)
+        if hours >= 24 { return String(format: "%dd\u{2009}%02dh", hours / 24, hours % 24) }
+        return String(format: "%dh\u{2009}%02dm", hours, minutes % 60)
     }
 
     public static func workBuddyDetail(usage: WorkBuddyDailyUsage?, expiry: WorkBuddyExpiry?, now: Date = .now) -> (text: String, alert: QuotaAlert) {
