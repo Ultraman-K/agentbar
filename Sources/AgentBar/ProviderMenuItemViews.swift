@@ -2,7 +2,7 @@ import AppKit
 import CodexQuotaCore
 
 @MainActor
-final class CodexMenuSectionView: NSView {
+final class QuotaMenuSectionView: NSView {
     private let cardsView: QuotaCardMenuItemView
     private let resetTitle = NSTextField(labelWithString: "完整重置")
     private let resetExpiry = NSTextField(labelWithString: "")
@@ -10,11 +10,14 @@ final class CodexMenuSectionView: NSView {
     private let freshness = NSTextField(labelWithString: "")
     private let freshnessDot = NSView()
 
-    init(cards: [QuotaCardDisplay], resetCredits: RateLimitResetCredits?, displayState: QuotaDisplayState, freshnessText: String?, width: CGFloat = MenuLayout.minimumWidth, now: Date = .now) {
+    init(title: String, cards: [QuotaCardDisplay], resetCredits: RateLimitResetCredits?, displayState: QuotaDisplayState, freshnessText: String?, width: CGFloat = MenuLayout.minimumWidth, now: Date = .now) {
         cardsView = QuotaCardMenuItemView(cards: cards, leadingInset: 14)
-        super.init(frame: NSRect(x: 0, y: 0, width: width, height: 330))
+        let summary = QuotaPresentation.resetSummary(resetCredits, now: now)
+        let cardsBottom: CGFloat = summary == nil ? 42 : 96
+        let headerBottom = cardsBottom + cardsView.frame.height + 6
+        super.init(frame: NSRect(x: 0, y: 0, width: width, height: headerBottom + 44))
 
-        let heading = textLabel("Codex", size: 16, weight: .medium)
+        let heading = textLabel(title, size: 16, weight: .medium)
         let meta = textLabel("额度与重置", size: 12, weight: .regular)
         let header = NSView(frame: .zero)
         header.addSubview(heading)
@@ -22,7 +25,6 @@ final class CodexMenuSectionView: NSView {
         addSubview(header)
         addSubview(cardsView)
 
-        let summary = QuotaPresentation.resetSummary(resetCredits, now: now)
         if let summary {
             resetTitle.font = .systemFont(ofSize: 13, weight: .medium)
             resetTitle.textColor = .labelColor
@@ -46,10 +48,10 @@ final class CodexMenuSectionView: NSView {
         addSubview(freshnessDot)
         addSubview(freshness)
 
-        header.frame = NSRect(x: 0, y: 286, width: bounds.width, height: 44)
+        header.frame = NSRect(x: 0, y: headerBottom, width: bounds.width, height: 44)
         heading.frame = NSRect(x: 14, y: 20, width: bounds.width - 28, height: 20)
         meta.frame = NSRect(x: 14, y: 2, width: bounds.width - 28, height: 17)
-        cardsView.frame = NSRect(x: 0, y: 96, width: bounds.width, height: 184)
+        cardsView.frame = NSRect(x: 0, y: cardsBottom, width: bounds.width, height: cardsView.frame.height)
         resetTitle.frame = NSRect(x: 14, y: 70, width: 92, height: 18)
         resetExpiry.frame = NSRect(x: 14, y: 49, width: bounds.width - 28, height: 17)
         resetCount.frame = NSRect(x: bounds.width - 58, y: 70, width: 44, height: 18)

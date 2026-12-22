@@ -47,6 +47,8 @@ final class SettingsWindowController: NSWindowController {
 
     private let ringCheck = SettingsCheckControl(title: "圆环", target: nil, action: nil)
     private let quotaCheck = SettingsCheckControl(title: "额度数字", target: nil, action: nil)
+    private let geminiRingCheck = SettingsCheckControl(title: "圆环", target: nil, action: nil)
+    private let geminiQuotaCheck = SettingsCheckControl(title: "额度数字", target: nil, action: nil)
     private let balanceCheck = SettingsCheckControl(title: "余额", target: nil, action: nil)
     private let wbRingCheck = SettingsCheckControl(title: "圆环", target: nil, action: nil)
     private let wbBalanceCheck = SettingsCheckControl(title: "剩余积分", target: nil, action: nil)
@@ -274,7 +276,7 @@ final class SettingsWindowController: NSWindowController {
     // MARK: - General panel
 
     private func buildGeneralView() {
-        [ringCheck, quotaCheck, balanceCheck, wbRingCheck, wbBalanceCheck].forEach {
+        [ringCheck, quotaCheck, geminiRingCheck, geminiQuotaCheck, balanceCheck, wbRingCheck, wbBalanceCheck].forEach {
             $0.target = self
             $0.action = #selector(elementChanged)
         }
@@ -285,6 +287,10 @@ final class SettingsWindowController: NSWindowController {
                 spacingAfter: SettingsMetrics.vendorBlockSpacing
             ),
             Row(view: chipRow([ringCheck, quotaCheck]), spacingAfter: 0)
+        ])
+        let geminiBlock = stack([
+            Row(view: VendorHeadingRow(title: "Gemini", brand: "gemini-mark", fallbackSymbol: "sparkle"), spacingAfter: SettingsMetrics.vendorBlockSpacing),
+            Row(view: chipRow([geminiRingCheck, geminiQuotaCheck]), spacingAfter: 0)
         ])
         let deepSeekBlock = stack([
             Row(
@@ -299,6 +305,7 @@ final class SettingsWindowController: NSWindowController {
         ])
         let vendorConfig = stack([
             Row(view: codexBlock, spacingAfter: SettingsMetrics.vendorGroupSpacing),
+            Row(view: geminiBlock, spacingAfter: SettingsMetrics.vendorGroupSpacing),
             Row(view: deepSeekBlock, spacingAfter: SettingsMetrics.vendorGroupSpacing),
             Row(view: wbBlock, spacingAfter: 0)
         ])
@@ -354,6 +361,8 @@ final class SettingsWindowController: NSWindowController {
     @objc private func elementChanged() {
         preferences.showCodexRing = ringCheck.isOn
         preferences.showCodexQuota = quotaCheck.isOn
+        preferences.showGeminiRing = geminiRingCheck.isOn
+        preferences.showGeminiQuota = geminiQuotaCheck.isOn
         preferences.showDeepSeekBalance = balanceCheck.isOn
         preferences.showWorkBuddyRing = wbRingCheck.isOn
         preferences.showWorkBuddyBalance = wbBalanceCheck.isOn
@@ -367,6 +376,8 @@ final class SettingsWindowController: NSWindowController {
     private func syncElements() {
         ringCheck.isOn = preferences.showCodexRing
         quotaCheck.isOn = preferences.showCodexQuota
+        geminiRingCheck.isOn = preferences.showGeminiRing
+        geminiQuotaCheck.isOn = preferences.showGeminiQuota
         balanceCheck.isOn = preferences.showDeepSeekBalance
         wbRingCheck.isOn = preferences.showWorkBuddyRing
         wbBalanceCheck.isOn = preferences.showWorkBuddyBalance
@@ -374,7 +385,7 @@ final class SettingsWindowController: NSWindowController {
     }
 
     private func refreshChips() {
-        [ringCheck, quotaCheck, balanceCheck, wbRingCheck, wbBalanceCheck].forEach { check in
+        [ringCheck, quotaCheck, geminiRingCheck, geminiQuotaCheck, balanceCheck, wbRingCheck, wbBalanceCheck].forEach { check in
             guard let box = chipBoxes[ObjectIdentifier(check)] else { return }
             box.isChosen = check.isOn
         }

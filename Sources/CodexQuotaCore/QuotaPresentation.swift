@@ -54,12 +54,13 @@ public enum QuotaPresentation {
 
     public static func make(
         result: QuotaRefreshResult,
+        unavailableMessage: String? = nil,
         now: Date = .now,
         timeZone: TimeZone = .current
     ) -> QuotaDisplay {
         let snapshot = result.snapshot
         guard let snapshot else {
-            let status = unavailableText(for: result.failureReason)
+            let status = unavailableMessage ?? unavailableText(for: result.failureReason)
             return .init(menuText: "5h -- | 7d --", tooltip: status, sourceText: "数据源不可用", isStale: true, cards: [], state: result.state, detailStatusText: status, retryText: retryText(result.nextRetryAt, now: now), usesMutedQuotaColors: true, resetCredits: nil)
         }
 
@@ -169,6 +170,7 @@ public enum QuotaPresentation {
     private static func sourceText(_ source: QuotaSource) -> String {
         switch source {
         case .appServer: "Codex 实时额度"
+        case .gemini: "Gemini 实时额度"
         case .sessionLog: "Codex 会话日志"
         case .cache: "本地缓存"
         }

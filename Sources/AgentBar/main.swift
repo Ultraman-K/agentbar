@@ -10,6 +10,13 @@ application.run()
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var coordinator: RateLimitCoordinator?
+    private let geminiCoordinator = GeminiQuotaProvider().map { provider in
+        let cacheURL = URL(fileURLWithPath: NSHomeDirectory())
+            .appending(path: "Library/Application Support/CodexQuotaMenu/gemini-quota.json")
+        return RateLimitCoordinator(primary: provider, cache: FileQuotaCache(fileURL: cacheURL))
+    }
+    private var geminiTask: Task<Void, Never>?
+    private var geminiTimer: Timer?
     private var deepSeekCoordinator: DeepSeekBalanceCoordinator?
     private var workBuddyCoordinator: WorkBuddyCoordinator?
     private var workBuddyTask: Task<Void, Never>?
@@ -77,6 +84,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self, let coordinator = self.coordinator else { return }
             let cached = await coordinator.loadCachedSnapshot()
             if cached.snapshot != nil { self.statusItem?.render(result: cached) }
+            if let gemini = self.geminiCoordinator {
+                let cached = await gemini.loadCachedSnapshot()
+                if cached.snapshot != nil { self.statusItem?.render(gemini: cached) }
+            }
             if let deepSeekCoordinator = self.deepSeekCoordinator {
                 self.statusItem?.render(deepSeek: await deepSeekCoordinator.loadCachedSnapshot())
             }
@@ -87,6 +98,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         Task { await logger.log(level: .info, component: "app", message: "terminating") }
+        geminiTimer?.invalidate()
+        geminiTask?.cancel()
         refreshTimer?.invalidate()
         deepSeekTimer?.invalidate()
         workBuddyTimer?.invalidate()
@@ -102,6 +115,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func refreshAll() {
         refresh()
+        refreshGemini()
         refreshDeepSeek()
         refreshWorkBuddy()
     }
@@ -129,6 +143,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.statusItem?.setError(self?.networkErrorText(for: result))
             if result.state == .live, result.snapshot?.source == .appServer {
                     self?.startListeningForUpdates()
+            }
+        }
+    }
+
+    private func refreshGemini() {
+        guard geminiTask == nil, let geminiCoordinator else { return }
+        geminiTimer?.invalidate()
+        geminiTask = Task { [weak self] in
+            let result = await geminiCoordinator.refresh()
+            guard let self, !Task.isCancelled else { return }
+            self.geminiTask = nil
+            self.statusItem?.render(gemini: result)
+            self.geminiTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: false) { [weak self] _ in
+                Task { @MainActor in self?.refreshGemini() }
             }
         }
     }

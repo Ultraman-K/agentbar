@@ -1,7 +1,7 @@
 import Foundation
 
 public enum QuotaKind: String, Codable, Sendable { case fiveHour, weekly }
-public enum QuotaSource: String, Codable, Sendable { case appServer, sessionLog, cache }
+public enum QuotaSource: String, Codable, Sendable { case appServer, sessionLog, cache, gemini }
 public enum QuotaFreshness: String, Codable, Sendable { case fresh, stale, unavailable }
 public enum QuotaAlert: String, Codable, Sendable { case normal, warning, danger, unknown }
 public enum QuotaDisplayState: Equatable, Sendable { case live, refreshing, lastKnown, expired, unavailable }

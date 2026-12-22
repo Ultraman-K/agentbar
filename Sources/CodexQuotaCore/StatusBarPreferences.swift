@@ -29,6 +29,8 @@ public struct StatusBarModeSettings: Codable, Equatable, Sendable {
 public struct StatusBarPreferences: Codable, Equatable, Sendable {
     public var showCodexRing: Bool
     public var showCodexQuota: Bool
+    public var showGeminiRing: Bool
+    public var showGeminiQuota: Bool
     public var showDeepSeekBalance: Bool
     public var showWorkBuddyRing: Bool
     public var showWorkBuddyBalance: Bool
@@ -39,6 +41,8 @@ public struct StatusBarPreferences: Codable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case showCodexRing
         case showCodexQuota
+        case showGeminiRing
+        case showGeminiQuota
         case showDeepSeekBalance
         case showWorkBuddyRing
         case showWorkBuddyBalance
@@ -49,6 +53,8 @@ public struct StatusBarPreferences: Codable, Equatable, Sendable {
     public init(showCodexRing: Bool, showCodexQuota: Bool, showDeepSeekBalance: Bool) {
         self.showCodexRing = showCodexRing
         self.showCodexQuota = showCodexQuota
+        self.showGeminiRing = showCodexRing
+        self.showGeminiQuota = showCodexQuota
         self.showDeepSeekBalance = showDeepSeekBalance
         self.showWorkBuddyRing = false
         self.showWorkBuddyBalance = false
@@ -56,6 +62,8 @@ public struct StatusBarPreferences: Codable, Equatable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        showGeminiRing = try container.decodeIfPresent(Bool.self, forKey: .showGeminiRing) ?? true
+        showGeminiQuota = try container.decodeIfPresent(Bool.self, forKey: .showGeminiQuota) ?? true
         showWorkBuddyRing = try container.decodeIfPresent(Bool.self, forKey: .showWorkBuddyRing) ?? false
         showWorkBuddyBalance = try container.decodeIfPresent(Bool.self, forKey: .showWorkBuddyBalance) ?? false
         if let ring = try container.decodeIfPresent(Bool.self, forKey: .showCodexRing) {
@@ -77,6 +85,8 @@ public struct StatusBarPreferences: Codable, Equatable, Sendable {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(showCodexRing, forKey: .showCodexRing)
         try container.encode(showCodexQuota, forKey: .showCodexQuota)
+        try container.encode(showGeminiRing, forKey: .showGeminiRing)
+        try container.encode(showGeminiQuota, forKey: .showGeminiQuota)
         try container.encode(showDeepSeekBalance, forKey: .showDeepSeekBalance)
         try container.encode(showWorkBuddyRing, forKey: .showWorkBuddyRing)
         try container.encode(showWorkBuddyBalance, forKey: .showWorkBuddyBalance)

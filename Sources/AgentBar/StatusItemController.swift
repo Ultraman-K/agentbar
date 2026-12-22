@@ -13,6 +13,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     private let onConfigureProxy: () -> Void
     private let onOpenSettings: () -> Void
     private var currentDisplay = QuotaPresentation.make(snapshot: nil)
+    private var geminiDisplay: QuotaDisplay?
     private var deepSeekSnapshot: DeepSeekBalanceSnapshot?
     private var deepSeekState: DeepSeekDisplayState = .unavailable
     private var workBuddyResult = WorkBuddyResult(snapshot: nil, usage: nil, state: .signedOut)
@@ -82,6 +83,12 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         item.menu = makeMenu()
     }
 
+    func render(gemini result: QuotaRefreshResult) {
+        geminiDisplay = QuotaPresentation.make(result: result, unavailableMessage: "Gemini 额度不可用，请检查 agy usage")
+        render(display: currentDisplay)
+        item.menu = makeMenu()
+    }
+
     func render(deepSeek result: DeepSeekBalanceResult) {
         deepSeekSnapshot = result.snapshot
         deepSeekState = result.state
@@ -132,47 +139,40 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         } else {
             deepSeekDescription = "DeepSeek：暂无余额"
         }
-        let codexLines = display.tooltip.components(separatedBy: "\n").filter { line in
-            !(display.detailStatusText?.hasPrefix("实时 · ") == true && line == display.detailStatusText)
+        func quotaLines(_ display: QuotaDisplay) -> [String] {
+            display.tooltip.components(separatedBy: "\n").filter { line in
+                !(display.detailStatusText?.hasPrefix("实时 · ") == true && line == display.detailStatusText)
+            }
         }
-        let tooltip = (["Codex"] + codexLines + [deepSeekDescription] + workBuddyDescription.components(separatedBy: "\n"))
+        var lines = ["Codex"] + quotaLines(display)
+        if let geminiDisplay { lines += ["Gemini"] + quotaLines(geminiDisplay) }
+        let tooltip = (lines + [deepSeekDescription] + workBuddyDescription.components(separatedBy: "\n"))
             .joined(separator: "\n\n")
         button.toolTip = tooltip
         button.setAccessibilityLabel(tooltip)
     }
 
-    private func statusTitle(display: QuotaDisplay) -> NSAttributedString {
-        customStatusTitle(
-            display: display,
-            showCodexRing: statusPreferences.showCodexRing,
-            showCodexQuota: statusPreferences.showCodexQuota,
-            showDeepSeekBalance: statusPreferences.showDeepSeekBalance
-        )
-    }
-
-    private func customStatusTitle(
-        display: QuotaDisplay,
-        showCodexRing: Bool,
-        showCodexQuota: Bool,
-        showDeepSeekBalance: Bool
-    ) -> NSAttributedString {
-        let codexGroup: NSAttributedString
+    private func quotaGroup(_ display: QuotaDisplay, showRing: Bool, showQuota: Bool) -> NSAttributedString {
         let cards = [
             display.cards.first(where: { $0.title == "5 小时使用限制" }),
             display.cards.first(where: { $0.title == "每周使用限额" })
         ]
         let labels = ["5h", "7d"]
         let rows = cards.enumerated().compactMap { index, card -> QuotaRingRenderer.MetricRow? in
-            guard let card, showCodexRing || showCodexQuota else { return nil }
+            guard let card, showRing || showQuota else { return nil }
             return QuotaRingRenderer.MetricRow(
-                remainingPercent: showCodexRing ? card.remainingPercent : nil,
+                remainingPercent: showRing ? card.remainingPercent : nil,
                 alert: card.alert,
-                text: showCodexQuota ? "\(labels[index]) \(card.remainingPercent)%" : labels[index]
+                text: showQuota ? "\(labels[index]) \(card.remainingPercent)%" : labels[index]
             )
         }
-        codexGroup = rows.isEmpty ? NSAttributedString() : stackedMetrics(rows, muted: display.isStale, showsRing: showCodexRing)
+        return rows.isEmpty ? NSAttributedString() : stackedMetrics(rows, muted: display.isStale, showsRing: showRing)
+    }
+
+    private func statusTitle(display: QuotaDisplay) -> NSAttributedString {
+        let codexGroup = quotaGroup(display, showRing: statusPreferences.showCodexRing, showQuota: statusPreferences.showCodexQuota)
         let deepSeekGroup = NSMutableAttributedString()
-        if showDeepSeekBalance {
+        if statusPreferences.showDeepSeekBalance {
             if let balance = deepSeekSnapshot?.cnyBalance {
                 deepSeekGroup.append(NSAttributedString(string: "¥\(balance.total.formatted(.number.precision(.fractionLength(2))))", attributes: [.foregroundColor: NSColor.labelColor]))
             } else {
@@ -182,6 +182,13 @@ final class StatusItemController: NSObject, NSMenuDelegate {
 
         let title = NSMutableAttributedString()
         if codexGroup.length > 0 { title.append(codexGroup) }
+        if let geminiDisplay {
+            let group = quotaGroup(geminiDisplay, showRing: statusPreferences.showGeminiRing, showQuota: statusPreferences.showGeminiQuota)
+            if group.length > 0 {
+                if title.length > 0 { title.append(separator("｜")) }
+                title.append(group)
+            }
+        }
         if deepSeekGroup.length > 0 {
             if title.length > 0 { title.append(separator("｜")) }
             title.append(deepSeekGroup)
@@ -238,24 +245,29 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         let contentWidth = menuContentWidth
         menu.minimumWidth = contentWidth
         menu.autoenablesItems = false
-        if currentDisplay.cards.isEmpty {
-            for line in currentDisplay.tooltip.split(separator: "\n", omittingEmptySubsequences: false) {
-                let detail = NSMenuItem(title: String(line), action: nil, keyEquivalent: "")
-                detail.isEnabled = false
-                menu.addItem(detail)
+        func addQuota(_ title: String, _ display: QuotaDisplay) {
+            if display.cards.isEmpty {
+                for line in display.tooltip.components(separatedBy: "\n") {
+                    let detail = NSMenuItem(title: line, action: nil, keyEquivalent: "")
+                    detail.isEnabled = false
+                    menu.addItem(detail)
+                }
+            } else {
+                let section = NSMenuItem()
+                section.view = QuotaMenuSectionView(
+                    title: title,
+                    cards: display.cards,
+                    resetCredits: display.resetCredits,
+                    displayState: display.state,
+                    freshnessText: display.detailStatusText,
+                    width: contentWidth
+                )
+                menu.addItem(section)
             }
-        } else {
-            let codexSection = NSMenuItem()
-            codexSection.view = CodexMenuSectionView(
-                cards: currentDisplay.cards,
-                resetCredits: currentDisplay.resetCredits,
-                displayState: currentDisplay.state,
-                freshnessText: currentDisplay.detailStatusText,
-                width: contentWidth
-            )
-            menu.addItem(codexSection)
             menu.addItem(.separator())
         }
+        addQuota("Codex", currentDisplay)
+        if let geminiDisplay { addQuota("Gemini", geminiDisplay) }
         let deepSeek = NSMenuItem()
         deepSeek.view = DeepSeekMenuItemView(snapshot: deepSeekSnapshot, state: deepSeekState, width: contentWidth)
         menu.addItem(deepSeek)
