@@ -20,6 +20,7 @@ public enum StatusBarDisplayModePreference {
 public struct QuotaCardDisplay: Equatable, Sendable {
     public let title: String
     public let resetText: String
+    public let resetsAt: Date?
     public let remainingPercent: Int
     public let alert: QuotaAlert
     public let usesMutedColors: Bool
@@ -154,7 +155,7 @@ public enum QuotaPresentation {
     private static func card(window: QuotaWindow?, title: String, now: Date, timeZone: TimeZone, usesMutedColors: Bool) -> QuotaCardDisplay? {
         guard let window else { return nil }
         let resetText = window.resetsAt.map { "\(format($0, now: now, timeZone: timeZone)) 重置" } ?? "重置时间未知"
-        return .init(title: title, resetText: resetText, remainingPercent: window.remainingPercent, alert: window.alert, usesMutedColors: usesMutedColors)
+        return .init(title: title, resetText: resetText, resetsAt: window.resetsAt, remainingPercent: window.remainingPercent, alert: window.alert, usesMutedColors: usesMutedColors)
     }
 
     private static func format(_ date: Date, now: Date, timeZone: TimeZone) -> String {

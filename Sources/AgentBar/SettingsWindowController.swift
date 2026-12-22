@@ -47,11 +47,14 @@ final class SettingsWindowController: NSWindowController {
 
     private let ringCheck = SettingsCheckControl(title: "圆环", target: nil, action: nil)
     private let quotaCheck = SettingsCheckControl(title: "额度数字", target: nil, action: nil)
+    private let countdownCheck = SettingsCheckControl(title: "重置倒计时", target: nil, action: nil)
     private let geminiRingCheck = SettingsCheckControl(title: "圆环", target: nil, action: nil)
     private let geminiQuotaCheck = SettingsCheckControl(title: "额度数字", target: nil, action: nil)
+    private let geminiCountdownCheck = SettingsCheckControl(title: "重置倒计时", target: nil, action: nil)
     private let balanceCheck = SettingsCheckControl(title: "余额", target: nil, action: nil)
     private let wbRingCheck = SettingsCheckControl(title: "圆环", target: nil, action: nil)
     private let wbBalanceCheck = SettingsCheckControl(title: "剩余积分", target: nil, action: nil)
+    private let wbDetailCheck = SettingsCheckControl(title: "智能第二行", target: nil, action: nil)
     private var chipBoxes: [ObjectIdentifier: SettingsBox] = [:]
     private let launchSwitch = SettingsSwitchControl(target: nil, action: nil)
 
@@ -276,7 +279,7 @@ final class SettingsWindowController: NSWindowController {
     // MARK: - General panel
 
     private func buildGeneralView() {
-        [ringCheck, quotaCheck, geminiRingCheck, geminiQuotaCheck, balanceCheck, wbRingCheck, wbBalanceCheck].forEach {
+        [ringCheck, quotaCheck, countdownCheck, geminiRingCheck, geminiQuotaCheck, geminiCountdownCheck, balanceCheck, wbRingCheck, wbBalanceCheck, wbDetailCheck].forEach {
             $0.target = self
             $0.action = #selector(elementChanged)
         }
@@ -286,11 +289,11 @@ final class SettingsWindowController: NSWindowController {
                 view: VendorHeadingRow(title: "Codex", brand: "codex-mark", fallbackSymbol: "terminal"),
                 spacingAfter: SettingsMetrics.vendorBlockSpacing
             ),
-            Row(view: chipRow([ringCheck, quotaCheck]), spacingAfter: 0)
+            Row(view: chipRow([ringCheck, quotaCheck, countdownCheck]), spacingAfter: 0)
         ])
         let geminiBlock = stack([
             Row(view: VendorHeadingRow(title: "Gemini", brand: "gemini-mark", fallbackSymbol: "sparkle"), spacingAfter: SettingsMetrics.vendorBlockSpacing),
-            Row(view: chipRow([geminiRingCheck, geminiQuotaCheck]), spacingAfter: 0)
+            Row(view: chipRow([geminiRingCheck, geminiQuotaCheck, geminiCountdownCheck]), spacingAfter: 0)
         ])
         let deepSeekBlock = stack([
             Row(
@@ -301,7 +304,7 @@ final class SettingsWindowController: NSWindowController {
         ])
         let wbBlock = stack([
             Row(view: VendorHeadingRow(title: "WorkBuddy", brand: "workbuddy-mark", fallbackSymbol: "sparkles"), spacingAfter: SettingsMetrics.vendorBlockSpacing),
-            Row(view: chipRow([wbRingCheck, wbBalanceCheck]), spacingAfter: 0)
+            Row(view: chipRow([wbRingCheck, wbBalanceCheck, wbDetailCheck]), spacingAfter: 0)
         ])
         let vendorConfig = stack([
             Row(view: codexBlock, spacingAfter: SettingsMetrics.vendorGroupSpacing),
@@ -361,11 +364,14 @@ final class SettingsWindowController: NSWindowController {
     @objc private func elementChanged() {
         preferences.showCodexRing = ringCheck.isOn
         preferences.showCodexQuota = quotaCheck.isOn
+        preferences.showCodexCountdown = countdownCheck.isOn
         preferences.showGeminiRing = geminiRingCheck.isOn
         preferences.showGeminiQuota = geminiQuotaCheck.isOn
+        preferences.showGeminiCountdown = geminiCountdownCheck.isOn
         preferences.showDeepSeekBalance = balanceCheck.isOn
         preferences.showWorkBuddyRing = wbRingCheck.isOn
         preferences.showWorkBuddyBalance = wbBalanceCheck.isOn
+        preferences.showWorkBuddyDetail = wbDetailCheck.isOn
         refreshChips()
     }
 
@@ -376,16 +382,19 @@ final class SettingsWindowController: NSWindowController {
     private func syncElements() {
         ringCheck.isOn = preferences.showCodexRing
         quotaCheck.isOn = preferences.showCodexQuota
+        countdownCheck.isOn = preferences.showCodexCountdown
         geminiRingCheck.isOn = preferences.showGeminiRing
         geminiQuotaCheck.isOn = preferences.showGeminiQuota
+        geminiCountdownCheck.isOn = preferences.showGeminiCountdown
         balanceCheck.isOn = preferences.showDeepSeekBalance
         wbRingCheck.isOn = preferences.showWorkBuddyRing
         wbBalanceCheck.isOn = preferences.showWorkBuddyBalance
+        wbDetailCheck.isOn = preferences.showWorkBuddyDetail
         refreshChips()
     }
 
     private func refreshChips() {
-        [ringCheck, quotaCheck, geminiRingCheck, geminiQuotaCheck, balanceCheck, wbRingCheck, wbBalanceCheck].forEach { check in
+        [ringCheck, quotaCheck, countdownCheck, geminiRingCheck, geminiQuotaCheck, geminiCountdownCheck, balanceCheck, wbRingCheck, wbBalanceCheck, wbDetailCheck].forEach { check in
             guard let box = chipBoxes[ObjectIdentifier(check)] else { return }
             box.isChosen = check.isOn
         }

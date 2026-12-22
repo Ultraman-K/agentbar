@@ -5,8 +5,8 @@ import CodexQuotaCore
 final class QuotaCardMenuItemView: NSView {
     private let rows: [QuotaCardRowView]
 
-    init(cards: [QuotaCardDisplay], leadingInset: CGFloat) {
-        rows = cards.map { QuotaCardRowView(card: $0, leadingInset: leadingInset) }
+    init(cards: [QuotaCardDisplay], leadingInset: CGFloat, hover: Bool = false) {
+        rows = cards.map { QuotaCardRowView(card: $0, leadingInset: leadingInset, hover: hover) }
         let height = CGFloat(max(rows.count, 1)) * 92
         super.init(frame: NSRect(x: 0, y: 0, width: MenuLayout.contentWidth, height: height))
         for row in rows {
@@ -35,7 +35,7 @@ private final class QuotaCardRowView: NSView {
     private let trackView = NSView()
     private let fillView = NSView()
 
-    init(card: QuotaCardDisplay, leadingInset: CGFloat) {
+    init(card: QuotaCardDisplay, leadingInset: CGFloat, hover: Bool) {
         self.card = card
         self.leadingInset = leadingInset
         super.init(frame: .zero)
@@ -45,7 +45,11 @@ private final class QuotaCardRowView: NSView {
         titleLabel.font = .systemFont(ofSize: 15, weight: .medium)
         titleLabel.textColor = .labelColor
         resetLabel.stringValue = card.resetText
-        resetLabel.font = .systemFont(ofSize: 13)
+        if hover, let reset = card.resetsAt {
+            let time = MenuMetrics.countdown(to: reset)
+            resetLabel.stringValue += time == "↻" ? " · 等待刷新" : " · 剩余 " + time
+        }
+        resetLabel.font = .systemFont(ofSize: hover ? 11 : 13)
         resetLabel.textColor = .secondaryLabelColor
         valueLabel.stringValue = "剩余 \(card.remainingPercent)%"
         valueLabel.font = .systemFont(ofSize: 12, weight: .medium)

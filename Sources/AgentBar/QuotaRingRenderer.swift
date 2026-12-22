@@ -18,6 +18,8 @@ enum QuotaRingRenderer {
         let remainingPercent: Int?
         let alert: QuotaAlert?
         let text: String
+        var countdown: String? = nil
+        var isDetail = false
     }
 
     private static let ringSize: CGFloat = 9
@@ -33,11 +35,18 @@ enum QuotaRingRenderer {
     static func stackedImage(rows: [MetricRow], muted: Bool, showsRing: Bool = true) -> NSImage {
         let font = NSFont.monospacedDigitSystemFont(ofSize: fontSize, weight: .regular)
         let leading = showsRing ? ringSize + ringTextGap : 0
-        let textWidth = rows
-            .map { ($0.text as NSString).size(withAttributes: [.font: font]).width }
-            .max() ?? 0
+        func width(_ text: String) -> CGFloat {
+            ceil((text as NSString).size(withAttributes: [.font: font]).width)
+        }
+        let timed = rows.contains { $0.countdown != nil }
+        let percentWidth = timed && rows.contains { !$0.text.isEmpty } ? width("100%") : 0
+        let timerWidth = timed ? max(width("6d23h"), width("23:59")) : 0
+        let contentWidth = rows.map { row in
+            if timed { return leading + percentWidth + (percentWidth > 0 ? 3 : 0) + timerWidth }
+            return (row.isDetail ? 0 : leading) + width(row.text)
+        }.max() ?? 0
         let size = NSSize(
-            width: ceil(leading + textWidth),
+            width: contentWidth,
             height: rowHeight * CGFloat(rows.count) + rowSpacing * CGFloat(max(0, rows.count - 1))
         )
         let image = NSImage(size: size, flipped: false) { _ in
@@ -45,7 +54,7 @@ enum QuotaRingRenderer {
                 // Row 0 is the top row, and the context is bottom-origin (`flipped: false`).
                 let rowBottom = size.height - rowHeight * CGFloat(index + 1) - rowSpacing * CGFloat(index)
                 let centerY = rowBottom + rowHeight / 2
-                if showsRing {
+                if showsRing && !row.isDetail {
                     drawRing(
                         in: NSRect(
                             x: 0,
@@ -60,14 +69,18 @@ enum QuotaRingRenderer {
                 }
                 let attributes: [NSAttributedString.Key: Any] = [
                     .font: font,
-                    .foregroundColor: muted ? NSColor.secondaryLabelColor : QuotaVisualColor.foreground(for: row.alert)
+                    .foregroundColor: muted || (row.isDetail && row.alert == .unknown) ? NSColor.secondaryLabelColor : QuotaVisualColor.foreground(for: row.alert)
                 ]
                 // `draw(at:)` takes the line box origin, one descender below the baseline.
                 let baseline = centerY - font.capHeight / 2
-                (row.text as NSString).draw(
-                    at: NSPoint(x: leading, y: baseline + font.descender),
-                    withAttributes: attributes
-                )
+                let y = baseline + font.descender
+                if let countdown = row.countdown {
+                    let x = leading + percentWidth - width(row.text)
+                    (row.text as NSString).draw(at: NSPoint(x: x, y: y), withAttributes: attributes)
+                    (countdown as NSString).draw(at: NSPoint(x: size.width - width(countdown), y: y), withAttributes: attributes)
+                } else {
+                    (row.text as NSString).draw(at: NSPoint(x: row.isDetail ? 0 : leading, y: y), withAttributes: attributes)
+                }
             }
             return true
         }

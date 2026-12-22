@@ -71,7 +71,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            Task { @MainActor in self?.refreshAll() }
+            Task { @MainActor in
+                self?.statusItem?.updateClock()
+                self?.refreshAll()
+            }
         }
         Task { [weak self] in
             let enabled = await self?.launchAtLoginManager?.isEnabled() ?? false

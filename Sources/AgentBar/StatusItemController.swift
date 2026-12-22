@@ -12,6 +12,8 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     private let onToggleCompactMode: () -> Void
     private let onConfigureProxy: () -> Void
     private let onOpenSettings: () -> Void
+    private let hover = QuotaHoverPanel()
+    private var displayTimer: Timer?
     private var currentDisplay = QuotaPresentation.make(snapshot: nil)
     private var geminiDisplay: QuotaDisplay?
     private var deepSeekSnapshot: DeepSeekBalanceSnapshot?
@@ -43,6 +45,9 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         self.proxyMenuText = proxyMenuText
         self.displayMode = displayMode
         super.init()
+        if let button = item.button {
+            hover.install(on: button) { [weak self] provider in self?.detailView(for: provider) }
+        }
         render(display: currentDisplay)
         item.menu = makeMenu()
     }
@@ -148,29 +153,59 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         if let geminiDisplay { lines += ["Gemini"] + quotaLines(geminiDisplay) }
         let tooltip = (lines + [deepSeekDescription] + workBuddyDescription.components(separatedBy: "\n"))
             .joined(separator: "\n\n")
-        button.toolTip = tooltip
         button.setAccessibilityLabel(tooltip)
+        hover.refresh()
+        scheduleDisplayUpdate()
     }
 
-    private func quotaGroup(_ display: QuotaDisplay, showRing: Bool, showQuota: Bool) -> NSAttributedString {
+    func updateClock() {
+        render(display: currentDisplay)
+    }
+
+    private func scheduleDisplayUpdate() {
+        displayTimer?.invalidate()
+        let now = Date()
+        var dates: [Date] = []
+        if statusPreferences.showCodexCountdown { dates += currentDisplay.cards.compactMap(\.resetsAt) }
+        if statusPreferences.showGeminiCountdown { dates += geminiDisplay?.cards.compactMap(\.resetsAt) ?? [] }
+        let smart = workBuddyResult.snapshot != nil && statusPreferences.showWorkBuddyDetail
+            && (statusPreferences.showWorkBuddyBalance || statusPreferences.showWorkBuddyRing)
+        if smart, let expiry = workBuddyResult.expiry { dates.append(expiry.at) }
+        let delays = dates.map { $0.timeIntervalSince(now) }.filter { $0 > 0 }
+        guard !delays.isEmpty || smart else { return }
+        // Tick locally at each window's minute boundary without polling the providers.
+        let delay = delays.map { $0.truncatingRemainder(dividingBy: 60) }.min() ?? 60
+        displayTimer = Timer.scheduledTimer(withTimeInterval: delay + 0.05, repeats: false) { [weak self] _ in
+            Task { @MainActor in self?.updateClock() }
+        }
+    }
+
+    private func quotaGroup(_ display: QuotaDisplay, showRing: Bool, showQuota: Bool, countdown: Bool) -> NSAttributedString {
         let cards = [
             display.cards.first(where: { $0.title == "5 小时使用限制" }),
             display.cards.first(where: { $0.title == "每周使用限额" })
         ]
+        guard !display.cards.isEmpty, showRing || showQuota || countdown else { return NSAttributedString() }
         let labels = ["5h", "7d"]
         let rows = cards.enumerated().compactMap { index, card -> QuotaRingRenderer.MetricRow? in
-            guard let card, showRing || showQuota else { return nil }
+            guard let card else {
+                // Without labels, row position identifies the window even when one is missing.
+                return countdown ? .init(remainingPercent: nil, alert: .unknown, text: showQuota ? "--" : "", countdown: "--") : nil
+            }
+            let label = countdown ? "" : labels[index]
+            let percent = showQuota ? "\(card.remainingPercent)%" : ""
             return QuotaRingRenderer.MetricRow(
                 remainingPercent: showRing ? card.remainingPercent : nil,
                 alert: card.alert,
-                text: showQuota ? "\(labels[index]) \(card.remainingPercent)%" : labels[index]
+                text: [label, percent].filter { !$0.isEmpty }.joined(separator: " "),
+                countdown: countdown ? MenuMetrics.countdown(to: card.resetsAt) : nil
             )
         }
-        return rows.isEmpty ? NSAttributedString() : stackedMetrics(rows, muted: display.isStale, showsRing: showRing)
+        return stackedMetrics(rows, muted: display.isStale, showsRing: showRing)
     }
 
     private func statusTitle(display: QuotaDisplay) -> NSAttributedString {
-        let codexGroup = quotaGroup(display, showRing: statusPreferences.showCodexRing, showQuota: statusPreferences.showCodexQuota)
+        let codexGroup = quotaGroup(display, showRing: statusPreferences.showCodexRing, showQuota: statusPreferences.showCodexQuota, countdown: statusPreferences.showCodexCountdown)
         let deepSeekGroup = NSMutableAttributedString()
         if statusPreferences.showDeepSeekBalance {
             if let balance = deepSeekSnapshot?.cnyBalance {
@@ -181,28 +216,49 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         }
 
         let title = NSMutableAttributedString()
-        if codexGroup.length > 0 { title.append(codexGroup) }
+        hover.regions.removeAll()
+        func append(_ group: NSAttributedString, for provider: QuotaHoverPanel.Provider) {
+            guard group.length > 0 else { return }
+            if title.length > 0 { title.append(separator("｜")) }
+            let start = title.length
+            title.append(group)
+            hover.regions.append((provider, NSRange(location: start, length: group.length)))
+        }
+        append(codexGroup, for: .codex)
         if let geminiDisplay {
-            let group = quotaGroup(geminiDisplay, showRing: statusPreferences.showGeminiRing, showQuota: statusPreferences.showGeminiQuota)
-            if group.length > 0 {
-                if title.length > 0 { title.append(separator("｜")) }
-                title.append(group)
-            }
+            let group = quotaGroup(geminiDisplay, showRing: statusPreferences.showGeminiRing, showQuota: statusPreferences.showGeminiQuota, countdown: statusPreferences.showGeminiCountdown)
+            append(group, for: .gemini)
         }
-        if deepSeekGroup.length > 0 {
-            if title.length > 0 { title.append(separator("｜")) }
-            title.append(deepSeekGroup)
-        }
+        append(deepSeekGroup, for: .deepSeek)
         if statusPreferences.showWorkBuddyRing || statusPreferences.showWorkBuddyBalance {
-            if title.length > 0 { title.append(separator("｜")) }
             let snapshot = workBuddyResult.snapshot
             let percent = snapshot?.remainingPercent
             let alert = percent.map { QuotaNormalizer.alert(forRemaining: $0) } ?? .unknown
             let amount = snapshot.map { NSDecimalNumber(decimal: $0.remaining).doubleValue.formatted(.number.precision(.fractionLength(0...2))) } ?? "--"
             let row = QuotaRingRenderer.MetricRow(remainingPercent: percent, alert: alert, text: statusPreferences.showWorkBuddyBalance ? amount : "")
-            title.append(stackedMetrics([row], muted: workBuddyResult.state != .live, showsRing: statusPreferences.showWorkBuddyRing))
+            var rows = [row]
+            if statusPreferences.showWorkBuddyDetail, snapshot != nil {
+                let detail = MenuMetrics.workBuddyDetail(usage: workBuddyResult.usage, expiry: workBuddyResult.expiry)
+                rows.append(.init(remainingPercent: nil, alert: detail.alert, text: detail.text, isDetail: true))
+            }
+            append(stackedMetrics(rows, muted: workBuddyResult.state != .live, showsRing: statusPreferences.showWorkBuddyRing), for: .workBuddy)
         }
         return title
+    }
+
+    private func detailView(for provider: QuotaHoverPanel.Provider) -> NSView? {
+        let width: CGFloat = 240
+        switch provider {
+        case .codex, .gemini:
+            guard let display = provider == .codex ? currentDisplay : geminiDisplay else { return nil }
+            return QuotaMenuSectionView(title: provider == .codex ? "Codex" : "Gemini", cards: display.cards,
+                                        resetCredits: display.resetCredits, displayState: display.state,
+                                        freshnessText: display.detailStatusText, width: width, hover: true)
+        case .deepSeek:
+            return DeepSeekMenuItemView(snapshot: deepSeekSnapshot, state: deepSeekState, width: width, hover: true)
+        case .workBuddy:
+            return WorkBuddyMenuItemView(result: workBuddyResult, width: width, hover: true)
+        }
     }
 
     private var workBuddyDescription: String {
@@ -306,6 +362,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     }
 
     func menuWillOpen(_ menu: NSMenu) {
+        hover.hide()
         guard let refreshItem = menu.items.first(where: { $0.action == #selector(refresh) }) else { return }
         refreshItem.isEnabled = !isRefreshing
     }

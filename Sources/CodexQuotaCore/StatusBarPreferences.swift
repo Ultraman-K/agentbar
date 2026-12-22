@@ -29,11 +29,14 @@ public struct StatusBarModeSettings: Codable, Equatable, Sendable {
 public struct StatusBarPreferences: Codable, Equatable, Sendable {
     public var showCodexRing: Bool
     public var showCodexQuota: Bool
+    public var showCodexCountdown: Bool = true
     public var showGeminiRing: Bool
     public var showGeminiQuota: Bool
+    public var showGeminiCountdown: Bool = true
     public var showDeepSeekBalance: Bool
     public var showWorkBuddyRing: Bool
     public var showWorkBuddyBalance: Bool
+    public var showWorkBuddyDetail: Bool = true
 
     private static let key = "CodexQuotaMenu.statusBarPreferences.v1"
     private static let migrationKey = "CodexQuotaMenu.statusBarPreferences.migrated"
@@ -41,11 +44,14 @@ public struct StatusBarPreferences: Codable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case showCodexRing
         case showCodexQuota
+        case showCodexCountdown
         case showGeminiRing
         case showGeminiQuota
+        case showGeminiCountdown
         case showDeepSeekBalance
         case showWorkBuddyRing
         case showWorkBuddyBalance
+        case showWorkBuddyDetail
         case mode
         case modes
     }
@@ -53,6 +59,8 @@ public struct StatusBarPreferences: Codable, Equatable, Sendable {
     public init(showCodexRing: Bool, showCodexQuota: Bool, showDeepSeekBalance: Bool) {
         self.showCodexRing = showCodexRing
         self.showCodexQuota = showCodexQuota
+        self.showCodexCountdown = showCodexRing || showCodexQuota
+        self.showGeminiCountdown = showCodexCountdown
         self.showGeminiRing = showCodexRing
         self.showGeminiQuota = showCodexQuota
         self.showDeepSeekBalance = showDeepSeekBalance
@@ -66,9 +74,12 @@ public struct StatusBarPreferences: Codable, Equatable, Sendable {
         showGeminiQuota = try container.decodeIfPresent(Bool.self, forKey: .showGeminiQuota) ?? true
         showWorkBuddyRing = try container.decodeIfPresent(Bool.self, forKey: .showWorkBuddyRing) ?? false
         showWorkBuddyBalance = try container.decodeIfPresent(Bool.self, forKey: .showWorkBuddyBalance) ?? false
+        showWorkBuddyDetail = try container.decodeIfPresent(Bool.self, forKey: .showWorkBuddyDetail) ?? true
+        showGeminiCountdown = try container.decodeIfPresent(Bool.self, forKey: .showGeminiCountdown) ?? (showGeminiRing || showGeminiQuota)
         if let ring = try container.decodeIfPresent(Bool.self, forKey: .showCodexRing) {
             showCodexRing = ring
             showCodexQuota = try container.decodeIfPresent(Bool.self, forKey: .showCodexQuota) ?? true
+            showCodexCountdown = try container.decodeIfPresent(Bool.self, forKey: .showCodexCountdown) ?? (showCodexRing || showCodexQuota)
             showDeepSeekBalance = try container.decodeIfPresent(Bool.self, forKey: .showDeepSeekBalance) ?? false
             return
         }
@@ -78,6 +89,7 @@ public struct StatusBarPreferences: Codable, Equatable, Sendable {
         let legacy = modes[mode] ?? .recommended
         showCodexRing = legacy.showRing
         showCodexQuota = legacy.showQuota
+        showCodexCountdown = legacy.showRing || legacy.showQuota
         showDeepSeekBalance = legacy.showBalance
     }
 
@@ -85,11 +97,14 @@ public struct StatusBarPreferences: Codable, Equatable, Sendable {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(showCodexRing, forKey: .showCodexRing)
         try container.encode(showCodexQuota, forKey: .showCodexQuota)
+        try container.encode(showCodexCountdown, forKey: .showCodexCountdown)
         try container.encode(showGeminiRing, forKey: .showGeminiRing)
         try container.encode(showGeminiQuota, forKey: .showGeminiQuota)
+        try container.encode(showGeminiCountdown, forKey: .showGeminiCountdown)
         try container.encode(showDeepSeekBalance, forKey: .showDeepSeekBalance)
         try container.encode(showWorkBuddyRing, forKey: .showWorkBuddyRing)
         try container.encode(showWorkBuddyBalance, forKey: .showWorkBuddyBalance)
+        try container.encode(showWorkBuddyDetail, forKey: .showWorkBuddyDetail)
     }
 
     public static func load(from defaults: UserDefaults = .standard) -> Self {
